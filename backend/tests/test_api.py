@@ -435,20 +435,6 @@ def test_delete_session_returns_204_and_removes_only_that_session(
     assert len(client.get("/sessions/keep/messages").json()["messages"]) == 2
 
 
-def test_agent_placeholder_returns_503_without_calling_model(
-    client: TestClient, fake_model: FakeModel
-) -> None:
-    response = client.post(
-        "/agent",
-        json={"session_id": "s1", "message": "最新消息是什么"},
-    )
-
-    assert response.status_code == 503
-    assert response.json() == {"detail": "Agent 功能尚未启用"}
-    assert fake_model.complete_calls == []
-    assert client.get("/sessions").json() == {"sessions": []}
-
-
 def test_cors_allows_local_frontend_origin(client: TestClient) -> None:
     allowed = client.get(
         "/sessions",

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import AsyncIterator
-from typing import Optional
+from typing import Any, Optional
 
 from app.db import Database
 from app.models import ChatSession, Message
@@ -56,10 +56,28 @@ class ChatService:
                 for record in records
             ]
 
-    def _save_assistant(self, session_id: str, reply: str) -> None:
+    def start_user_turn(
+        self, session_id: str, message: str
+    ) -> list[dict[str, str]]:
+        """校验并提交 user，再返回包含本轮提问的完整上下文。"""
+        text = self._clean_message(message)
+        return self._save_user_and_load_history(session_id, text)
+
+    def save_assistant(
+        self,
+        session_id: str,
+        reply: str,
+        *,
+        steps: Optional[list[dict[str, Any]]] = None,
+        sources: Optional[list[dict[str, Any]]] = None,
+    ) -> None:
         with self._database.session_factory() as db:
             ChatRepository(db).add_message(
-                session_id, "assistant", reply
+                session_id,
+                "assistant",
+                reply,
+                steps=steps,
+                sources=sources,
             )
 
     def list_sessions(self) -> list[ChatSession]:
@@ -92,10 +110,9 @@ class ChatService:
         return reply
 
     async def chat(self, session_id: str, message: str) -> ChatResponse:
-        text = self._clean_message(message)
-        history = self._save_user_and_load_history(session_id, text)
+        history = self.start_user_turn(session_id, message)
         reply = await self._complete(history)
-        self._save_assistant(session_id, reply)
+        self.save_assistant(session_id, reply)
         return ChatResponse(session_id=session_id, reply=reply)
 
     @staticmethod
@@ -166,6 +183,6 @@ class ChatService:
         finally:
             await self._close_stream(upstream)
         try:
-            self._save_assistant(session_id, "".join(parts))
+            self.save_assistant(session_id, "".join(parts))
         except Exception:
             logger.warning("Failed to persist streamed assistant reply")

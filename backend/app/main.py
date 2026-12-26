@@ -10,12 +10,13 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.agent.search_tool import DeepSeekSearchTool, SearchTool
 from app.config import Settings, get_settings
 from app.db import Database
 from app.routers import agent, chat, sessions
 from app.services.chat_service import ChatService, EmptyMessageError
 from app.services.model_client import (
-    ChatModel,
+    AgentModel,
     DeepSeekChatClient,
     ModelNotConfiguredError,
     UpstreamModelError,
@@ -89,12 +90,14 @@ def _install_error_handlers(app: FastAPI) -> None:
 
 def create_app(
     settings: Settings | None = None,
-    model_client: ChatModel | None = None,
+    model_client: AgentModel | None = None,
     database: Database | None = None,
+    search_tool: SearchTool | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     database = database or Database.from_path(settings.chatbot_db_path)
     model_client = model_client or DeepSeekChatClient(settings)
+    search_tool = search_tool or DeepSeekSearchTool(settings)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -105,16 +108,20 @@ def create_app(
             try:
                 await model_client.aclose()
             finally:
-                database.dispose()
+                try:
+                    await search_tool.aclose()
+                finally:
+                    database.dispose()
 
     app = FastAPI(
         title="DeepSeek 聊天机器人 API",
-        version="0.2.0",
+        version="0.3.0",
         lifespan=lifespan,
     )
     app.state.settings = settings
     app.state.database = database
     app.state.model_client = model_client
+    app.state.search_tool = search_tool
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(DEFAULT_CORS_ORIGINS),

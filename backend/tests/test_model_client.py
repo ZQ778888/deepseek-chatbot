@@ -11,7 +11,9 @@ from app.config import Settings
 from app.services import model_client as model_client_module
 from app.services.model_client import (
     DeepSeekChatClient,
+    ModelToolCall,
     ModelNotConfiguredError,
+    ModelTurn,
     UpstreamModelError,
 )
 
@@ -52,6 +54,7 @@ class FakeStream:
 class FakeSDK:
     instances: list["FakeSDK"] = []
     response_content: Optional[str] = "SDK 回复"
+    response_tool_calls: list[Any] = []
     error: Optional[Exception] = None
     stream_chunks: list[Any] = []
 
@@ -75,7 +78,11 @@ class FakeSDK:
         return SimpleNamespace(
             choices=[
                 SimpleNamespace(
-                    message=SimpleNamespace(content=FakeSDK.response_content)
+                    message=SimpleNamespace(
+                        content=FakeSDK.response_content,
+                        tool_calls=list(FakeSDK.response_tool_calls)
+                        or None,
+                    )
                 )
             ]
         )
@@ -88,6 +95,7 @@ class FakeSDK:
 def sdk(monkeypatch: pytest.MonkeyPatch) -> type[FakeSDK]:
     FakeSDK.instances = []
     FakeSDK.response_content = "SDK 回复"
+    FakeSDK.response_tool_calls = []
     FakeSDK.error = None
     FakeSDK.stream_chunks = []
     monkeypatch.setattr(model_client_module, "AsyncOpenAI", FakeSDK)
@@ -115,6 +123,90 @@ def test_complete_uses_openai_compatible_client_and_settings(
     ]
     asyncio.run(client.aclose())
     assert instance.closed is True
+
+
+def test_complete_with_tools_returns_tool_calls_and_tool_choice(
+    tmp_path: Path, sdk: type[FakeSDK]
+) -> None:
+    sdk.response_content = None
+    sdk.response_tool_calls = [
+        SimpleNamespace(
+            id="call_1",
+            function=SimpleNamespace(
+                name="search_web",
+                arguments='{"query":"DeepSeek"}',
+            ),
+        )
+    ]
+    messages = [{"role": "user", "content": "查一下 DeepSeek"}]
+    tools = [{"type": "function", "function": {"name": "search_web"}}]
+    client = DeepSeekChatClient(make_settings(tmp_path))
+
+    turn = asyncio.run(
+        client.complete_with_tools(
+            messages, tools, tool_choice="auto"
+        )
+    )
+
+    assert turn == ModelTurn(
+        content=None,
+        tool_calls=[
+            ModelToolCall(
+                id="call_1",
+                name="search_web",
+                arguments='{"query":"DeepSeek"}',
+            )
+        ],
+    )
+    [instance] = sdk.instances
+    assert instance.calls == [
+        {
+            "model": "test-model",
+            "messages": messages,
+            "tools": tools,
+            "tool_choice": "auto",
+        }
+    ]
+    asyncio.run(client.aclose())
+
+
+def test_complete_preserves_tool_history_for_forced_final(
+    tmp_path: Path, sdk: type[FakeSDK]
+) -> None:
+    sdk.response_content = "最终回答"
+    tool_calls = [
+        {
+            "id": "call_1",
+            "type": "function",
+            "function": {
+                "name": "search_web",
+                "arguments": '{"query":"DeepSeek"}',
+            },
+        }
+    ]
+    messages = [
+        {"role": "user", "content": "查一下 DeepSeek"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": tool_calls,
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "call_1",
+            "content": '{"results": []}',
+        },
+    ]
+    client = DeepSeekChatClient(make_settings(tmp_path))
+
+    reply = asyncio.run(client.complete(messages))
+
+    assert reply == "最终回答"
+    [instance] = sdk.instances
+    assert instance.calls == [
+        {"model": "test-model", "messages": messages}
+    ]
+    asyncio.run(client.aclose())
 
 
 def test_stream_yields_only_nonempty_text_deltas(

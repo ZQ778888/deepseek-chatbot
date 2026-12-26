@@ -1,19 +1,28 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends
 
+from app.dependencies import get_agent_service
 from app.schemas import AgentResponse, ChatRequest, ErrorResponse
+from app.services.agent_service import AgentService
 
 router = APIRouter(tags=["agent"])
+
+ERROR_RESPONSES = {
+    400: {"model": ErrorResponse},
+    502: {"model": ErrorResponse},
+    503: {"model": ErrorResponse},
+}
 
 
 @router.post(
     "/agent",
-    responses={503: {"model": ErrorResponse}},
-    summary="Agent 占位接口（第 3 阶段实现工具调用）",
+    response_model=AgentResponse,
+    responses=ERROR_RESPONSES,
+    summary="执行带 search_web 工具调用的 Agent 对话",
 )
-async def agent_placeholder(payload: ChatRequest) -> AgentResponse:
-    raise HTTPException(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        detail="Agent 功能尚未启用",
-    )
+async def run_agent(
+    request: ChatRequest,
+    service: AgentService = Depends(get_agent_service),
+) -> AgentResponse:
+    return await service.run(request.session_id, request.message)
