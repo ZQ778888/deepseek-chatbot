@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     )
     chatbot_base_url: str = "https://api.deepseek.com"
     chatbot_model: str = "deepseek-chat"
+    chatbot_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
     chatbot_db_path: Path = DATA_DIR / "chatbot.db"
 
     @field_validator("chatbot_db_path", mode="after")
