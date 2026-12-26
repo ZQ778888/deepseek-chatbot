@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.egg-info/
+
+# Local secrets and data
+.env
+.env.*
+!.env.example
+backend/data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Frontend / editors / coverage
+node_modules/
+dist/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+.coverage
+htmlcov/
+
+# Unrelated legacy build artifacts kept locally
+/build/
